@@ -1,12 +1,18 @@
 
+import os
+import logging
 from pathlib import Path
+from contextlib import asynccontextmanager
 
 import joblib
 import pandas as pd
 import numpy as np
-from routes.auth import router as auth_router, get_current_user
 
-from sqlalchemy import inspect, text
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from database import Base, engine, get_db
@@ -14,100 +20,122 @@ import models
 
 from routes.auth import router as auth_router, get_current_user
 
-from fastapi import FastAPI, HTTPException, Depends
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+
+# ==========================================
+# LOGGING
+# ==========================================
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 
-# ----------------------------------
-# LOAD TRAINED MODEL
-# ----------------------------------
+# ==========================================
+# LOAD TRAINED MACHINE LEARNING MODEL
+# ==========================================
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "sme_financial_distress_model.pkl"
 
 if not MODEL_PATH.exists():
-    raise FileNotFoundError(f"Model file not found: {MODEL_PATH}")
+    raise FileNotFoundError(
+        f"Machine learning model not found: {MODEL_PATH}"
+    )
 
 model = joblib.load(MODEL_PATH)
 
+logger.info("Machine learning model loaded successfully.")
 
-# ----------------------------------
+
+# ==========================================
+# DATABASE INITIALIZATION
+# ==========================================
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    logger.info("Initializing database...")
+
+    try:
+        # Create missing tables using the SQLAlchemy models.
+        # Existing tables and their data are not deleted.
+        Base.metadata.create_all(bind=engine)
+
+        # Verify database connectivity.
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        logger.info("Database connection successful.")
+
+    except Exception:
+        logger.exception("Database initialization failed.")
+        raise
+
+    yield
+
+    logger.info("Application shutting down.")
+
+
+# ==========================================
 # CREATE FASTAPI APPLICATION
-# ----------------------------------
+# ==========================================
 
 app = FastAPI(
     title="SME Financial Assessment API",
-    description="API for assessing SME access-to-finance obstacles",
-    version="1.0.0"
+    description="AI-powered API for assessing SME financial distress and access-to-finance obstacles.",
+    version="1.0.0",
+    lifespan=lifespan
 )
 
 
-# ----------------------------------
-# DATABASE SETUP
-# ----------------------------------
+# ==========================================
+# CORS CONFIGURATION
+# ==========================================
 
-Base.metadata.create_all(bind=engine)
-
-# Add any missing email verification columns
-# to existing users tables.
-
-inspector = inspect(engine)
-
-user_columns = [
-    column["name"]
-    for column in inspector.get_columns("users")
+allowed_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173"
 ]
 
-with engine.begin() as connection:
+# Add your deployed frontend URL in Render
+# using the FRONTEND_URL environment variable.
 
-    if "is_verified" not in user_columns:
-        connection.execute(text(
-            "ALTER TABLE users "
-            "ADD COLUMN is_verified BOOLEAN NOT NULL DEFAULT 0"
-        ))
+frontend_url = os.getenv("FRONTEND_URL")
 
-    if "verification_code_hash" not in user_columns:
-        connection.execute(text(
-            "ALTER TABLE users "
-            "ADD COLUMN verification_code_hash VARCHAR(255)"
-        ))
+if frontend_url:
+    allowed_origins.append(frontend_url.rstrip("/"))
 
-    if "verification_code_expires_at" not in user_columns:
-        connection.execute(text(
-            "ALTER TABLE users "
-            "ADD COLUMN verification_code_expires_at DATETIME"
-        ))
+# Optional: support multiple frontend URLs.
+additional_origins = os.getenv("CORS_ORIGINS", "")
 
-
-# ----------------------------------
-# FRONTEND CONNECTION
-# ----------------------------------
+if additional_origins:
+    allowed_origins.extend([
+        origin.strip().rstrip("/")
+        for origin in additional_origins.split(",")
+        if origin.strip()
+    ])
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
-    ],
+    allow_origins=list(set(allowed_origins)),
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["*"]
 )
 
 
-# ----------------------------------
+# ==========================================
 # AUTHENTICATION ROUTES
-# ----------------------------------
+# ==========================================
 
 app.include_router(auth_router)
 
 
-# ----------------------------------
-# ASSESSMENT INPUT
-# ----------------------------------
+# ==========================================
+# ASSESSMENT INPUT SCHEMA
+# ==========================================
 
 class AssessmentInput(BaseModel):
+
     employment_change: float
 
     selected_external_financing_share: float = Field(
@@ -122,15 +150,22 @@ class AssessmentInput(BaseModel):
     high_internal_financing: bool
 
     business_size: str
+
     business_age: float
 
-    annual_sales: float = Field(ge=0)
-    export_sales_share: float = Field(ge=0, le=100)
+    annual_sales: float = Field(
+        ge=0
+    )
+
+    export_sales_share: float = Field(
+        ge=0,
+        le=100
+    )
 
 
-# ----------------------------------
-# CATEGORY INTERPRETATION
-# ----------------------------------
+# ==========================================
+# PREDICTION CATEGORIES
+# ==========================================
 
 categories = {
     0: "No obstacle",
@@ -149,32 +184,51 @@ warning_levels = {
 }
 
 
-# ----------------------------------
+# ==========================================
 # HOME ROUTE
-# ----------------------------------
+# ==========================================
 
 @app.get("/")
 def home():
+
     return {
-        "message": "SME Financial Assessment API is running"
+        "success": True,
+        "message": "SME Financial Assessment API is running.",
+        "version": "1.0.0"
     }
 
 
-# ----------------------------------
+# ==========================================
 # HEALTH CHECK
-# ----------------------------------
+# ==========================================
 
 @app.get("/health")
 def health():
-    return {
-        "status": "healthy",
-        "model_loaded": model is not None
-    }
+
+    try:
+
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        return {
+            "status": "healthy",
+            "database": "connected",
+            "model_loaded": model is not None
+        }
+
+    except Exception:
+
+        logger.exception("Health check failed.")
+
+        raise HTTPException(
+            status_code=503,
+            detail="Service or database is unavailable."
+        )
 
 
-# ----------------------------------
-# PREDICTION AND DATABASE SAVING
-# ----------------------------------
+# ==========================================
+# SME FINANCIAL DISTRESS PREDICTION
+# ==========================================
 
 @app.post("/predict")
 def predict_assessment(
@@ -185,36 +239,54 @@ def predict_assessment(
 
     try:
 
+        # Validate business size.
         if data.business_size not in ["Small", "Medium"]:
             raise HTTPException(
                 status_code=400,
-                detail="Business size must be Small or Medium"
+                detail="Business size must be Small or Medium."
             )
 
-        # Prepare the model input
+        # Prepare model input.
         input_data = pd.DataFrame([{
+
             "employment_change": data.employment_change,
 
             "selected_external_financing_share":
                 data.selected_external_financing_share,
 
-            "uses_bank_financing": data.uses_bank_financing,
-            "uses_nonbank_financing": data.uses_nonbank_financing,
-            "uses_supplier_credit": data.uses_supplier_credit,
-            "uses_internal_financing": data.uses_internal_financing,
-            "high_internal_financing": data.high_internal_financing,
+            "uses_bank_financing":
+                data.uses_bank_financing,
 
-            "business_size": data.business_size,
-            "business_age": data.business_age,
+            "uses_nonbank_financing":
+                data.uses_nonbank_financing,
 
-            "log_annual_sales": np.log1p(data.annual_sales),
+            "uses_supplier_credit":
+                data.uses_supplier_credit,
 
-            "export_sales_share": data.export_sales_share
+            "uses_internal_financing":
+                data.uses_internal_financing,
+
+            "high_internal_financing":
+                data.high_internal_financing,
+
+            "business_size":
+                data.business_size,
+
+            "business_age":
+                data.business_age,
+
+            "log_annual_sales":
+                np.log1p(data.annual_sales),
+
+            "export_sales_share":
+                data.export_sales_share
+
         }])
 
-        # Run the trained model
+        # Generate prediction.
         prediction = int(model.predict(input_data)[0])
 
+        # Get prediction interpretation.
         category_name = categories.get(
             prediction,
             "Unknown"
@@ -230,8 +302,9 @@ def predict_assessment(
             f"{category_name.lower()} access-to-finance obstacle."
         )
 
-        # Save the assessment in the database
+        # Save assessment to PostgreSQL.
         new_assessment = models.Assessment(
+
             user_id=current_user.id,
 
             employment_change=data.employment_change,
@@ -240,25 +313,41 @@ def predict_assessment(
                 data.selected_external_financing_share,
 
             uses_bank_financing=data.uses_bank_financing,
+
             uses_nonbank_financing=data.uses_nonbank_financing,
+
             uses_supplier_credit=data.uses_supplier_credit,
+
             uses_internal_financing=data.uses_internal_financing,
+
             high_internal_financing=data.high_internal_financing,
 
             business_size=data.business_size,
+
             business_age=data.business_age,
+
             annual_sales=data.annual_sales,
+
             export_sales_share=data.export_sales_share,
 
             predicted_category=prediction,
+
             category_name=category_name,
+
             warning_level=warning_level,
+
             interpretation=interpretation
         )
 
         db.add(new_assessment)
         db.commit()
         db.refresh(new_assessment)
+
+        logger.info(
+            "Assessment %s created for user %s",
+            new_assessment.id,
+            current_user.id
+        )
 
         return {
             "success": True,
@@ -274,21 +363,24 @@ def predict_assessment(
         db.rollback()
         raise
 
-    except Exception as error:
+    except Exception:
+
         db.rollback()
+
+        logger.exception(
+            "Prediction failed for user %s",
+            current_user.id
+        )
 
         raise HTTPException(
             status_code=500,
-            detail=f"Prediction failed: {str(error)}"
+            detail="An error occurred while processing your assessment."
         )
-# ----------------------------------
-# GET USER ASSESSMENT HISTORY
-# ----------------------------------
 
 
-# ----------------------------------
-# GET USER ASSESSMENT HISTORY
-# ----------------------------------
+# ==========================================
+# GET LOGGED-IN USER'S ASSESSMENT HISTORY
+# ==========================================
 
 @app.get("/assessments")
 def get_assessment_history(
@@ -296,35 +388,61 @@ def get_assessment_history(
     db: Session = Depends(get_db)
 ):
 
-    # Retrieve only assessments belonging to the logged-in user
-    assessments = (
-        db.query(models.Assessment)
-        .filter(
-            models.Assessment.user_id == current_user.id
+    try:
+
+        assessments = (
+            db.query(models.Assessment)
+            .filter(
+                models.Assessment.user_id == current_user.id
+            )
+            .order_by(
+                models.Assessment.created_at.desc()
+            )
+            .all()
         )
-        .order_by(
-            models.Assessment.created_at.desc()
+
+        assessment_list = []
+
+        for assessment in assessments:
+
+            assessment_list.append({
+
+                "id": assessment.id,
+
+                "predicted_category":
+                    assessment.predicted_category,
+
+                "category_name":
+                    assessment.category_name,
+
+                "warning_level":
+                    assessment.warning_level,
+
+                "interpretation":
+                    assessment.interpretation,
+
+                "business_size":
+                    assessment.business_size,
+
+                "created_at":
+                    assessment.created_at
+
+            })
+
+        return {
+            "success": True,
+            "total": len(assessment_list),
+            "assessments": assessment_list
+        }
+
+    except Exception:
+
+        logger.exception(
+            "Failed to retrieve assessment history for user %s",
+            current_user.id
         )
-        .all()
-    )
 
-    # Prepare assessment records for the frontend
-    assessment_list = []
-
-    for assessment in assessments:
-
-        assessment_list.append({
-            "id": assessment.id,
-            "predicted_category": assessment.predicted_category,
-            "category_name": assessment.category_name,
-            "warning_level": assessment.warning_level,
-            "interpretation": assessment.interpretation,
-            "business_size": assessment.business_size,
-            "created_at": assessment.created_at
-        })
-
-    return {
-        "success": True,
-        "total": len(assessment_list),
-        "assessments": assessment_list
-    }
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve assessment history."
+        )
