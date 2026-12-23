@@ -93,18 +93,16 @@ app = FastAPI(
 
 allowed_origins = [
     "http://localhost:5173",
-    "http://127.0.0.1:5173"
+    "http://127.0.0.1:5173",
 ]
 
-# Add your deployed frontend URL in Render
-# using the FRONTEND_URL environment variable.
-
-frontend_url = os.getenv("FRONTEND_URL")
+# Production Vercel frontend URL
+frontend_url = os.getenv("FRONTEND_URL", "").strip()
 
 if frontend_url:
     allowed_origins.append(frontend_url.rstrip("/"))
 
-# Optional: support multiple frontend URLs.
+# Additional allowed origins, comma-separated
 additional_origins = os.getenv("CORS_ORIGINS", "")
 
 if additional_origins:
@@ -114,14 +112,16 @@ if additional_origins:
         if origin.strip()
     ])
 
+# Remove duplicates
+allowed_origins = list(set(allowed_origins))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=list(set(allowed_origins)),
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"]
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
 )
-
 
 # ==========================================
 # AUTHENTICATION ROUTES

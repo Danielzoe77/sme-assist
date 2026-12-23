@@ -5,6 +5,7 @@ import '../App.css'
 import './Dashboard.css'
 import './History.css'
 import { generateReport } from '../utils/generateReport'
+import API_URL from '../api'
 
 interface UserProfile {
   id: number
@@ -56,12 +57,12 @@ function History() {
 
       try {
         const [userResponse, historyResponse] = await Promise.all([
-          fetch('http://localhost:8000/auth/me', {
+          fetch(`${API_URL}/auth/me`, {
             method: 'GET',
             credentials: 'include',
           }),
 
-          fetch('http://localhost:8000/assessments', {
+          fetch(`${API_URL}/assessments`, {
             method: 'GET',
             credentials: 'include',
           }),
@@ -139,7 +140,7 @@ function History() {
 
     try {
       const response = await fetch(
-        'http://localhost:8000/auth/logout',
+        `${API_URL}/auth/logout`,
         {
           method: 'POST',
           credentials: 'include',

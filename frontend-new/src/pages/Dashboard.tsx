@@ -2,6 +2,7 @@ import '../App.css'
 import './Dashboard.css'
 import { useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
+import API_URL from '../api'
 
 type UserProfile = {
   full_name: string
@@ -36,11 +37,11 @@ function Dashboard() {
 
       try {
         const [userResponse, historyResponse] = await Promise.all([
-          fetch('http://localhost:8000/auth/me', {
+          fetch(`${API_URL}/auth/me`, {
             method: 'GET',
             credentials: 'include',
           }),
-          fetch('http://localhost:8000/assessments', {
+          fetch(`${API_URL}/assessments`, {
             method: 'GET',
             credentials: 'include',
           }),
@@ -104,9 +105,7 @@ async function handleLogout() {
   setError('')
 
   try {
-    const response = await fetch(
-      'http://localhost:8000/auth/logout',
-      {
+    const response = await fetch(`${API_URL}/auth/logout`, {
         method: 'POST',
         credentials: 'include',
       }

@@ -2,6 +2,8 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import './Assessment.css'
+import API_URL from '../api'
+
 
 interface AssessmentForm {
   businessName: string
@@ -57,9 +59,7 @@ function Assessment() {
     setLoading(true)
 
     try {
-      const response = await fetch(
-        'http://localhost:8000/predict',
-        {
+      const response = await fetch(`${API_URL}/predict`, {
           method: 'POST',
           credentials: 'include',
           headers: {

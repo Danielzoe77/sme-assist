@@ -2,6 +2,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useState, type FormEvent } from 'react'
 import './Login.css'
+import API_URL from "../api";
 
 function Login() {
   const navigate = useNavigate()
@@ -23,9 +24,7 @@ function Login() {
     setLoading(true)
 
     try {
-      const response = await fetch(
-        'http://localhost:8000/auth/login',
-        {
+      const response = await fetch(`${API_URL}/auth/login`, {
           method: 'POST',
           credentials: 'include',
           headers: {

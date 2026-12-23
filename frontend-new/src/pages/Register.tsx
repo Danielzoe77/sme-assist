@@ -2,6 +2,7 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useState, type FormEvent } from 'react'
 import './Register.css'
+import API_URL from '../api'
 
 function Register() {
   const navigate = useNavigate()
@@ -20,9 +21,7 @@ function Register() {
     setLoading(true)
 
     try {
-      const response = await fetch(
-        'http://localhost:8000/auth/register',
-        {
+      const response = await fetch(`${API_URL}/auth/register`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

@@ -85,15 +85,14 @@ def login_user(
     })
 
     response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        secure=False,
-        samesite="lax",
-        path="/",
-        max_age=3600
-    )
-
+    key="access_token",
+    value=access_token,
+    httponly=True,
+    secure=True,
+    samesite="none",
+    path="/",
+    max_age=3600
+)
     return user
 
 
@@ -101,12 +100,12 @@ def login_user(
 @router.post("/logout")
 def logout_user(response: Response):
     response.delete_cookie(
-        key="access_token",
-        httponly=True,
-        secure=False,
-        samesite="lax",
-        path="/"
-    )
+    key="access_token",
+    httponly=True,
+    secure=True,
+    samesite="none",
+    path="/"
+)
 
     return {
         "message": "You have successfully logged out."

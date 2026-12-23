@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import API_URL from '../api'
 
 function VerifyEmail() {
   const navigate = useNavigate()
@@ -21,9 +22,7 @@ function VerifyEmail() {
     setLoading(true)
 
     try {
-      const response = await fetch(
-        'http://localhost:8000/auth/verify-email',
-        {
+      const response = await fetch(`${API_URL}/auth/verify-email`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -70,7 +69,7 @@ function VerifyEmail() {
 
     try {
       const response = await fetch(
-        'http://localhost:8000/auth/resend-verification',
+        `${API_URL}/auth/resend-verification`,
         {
           method: 'POST',
           headers: {
