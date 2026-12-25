@@ -224,7 +224,9 @@ function AboutModel() {
 
         <div className="about-section-heading">
           <span className="about-section-tag">02 / THE PROCESS</span>
-          <h2>From business information to insights.</h2>
+        <h2 style={{ color: '#000000' }}>
+  From business information to insights.
+</h2>
           <p>
             A straightforward process designed to make
             understanding your financing situation easier.
