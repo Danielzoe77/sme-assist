@@ -92,9 +92,8 @@ app = FastAPI(
 # ==========================================
 
 allowed_origins = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "https://sme-assist-nine.vercel.app"
+    "https://sme-assist-seven.vercel.app",
+     "http://localhost:5173",
 ]
 
 # Production Vercel frontend URL
